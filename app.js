@@ -4,7 +4,7 @@
 var CFG = window.CATLIBRAS || {};
 var $ = function(s,r){return (r||document).querySelector(s)};
 var app = $('#app');
-var BUILD="2026-12-14a";
+var BUILD="2026-12-14b";
 var PLAY = '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1l11 6-11 6z"/></svg>';
 
 /* ---------- utilidades ---------- */
@@ -586,13 +586,8 @@ function vsqEl(c,m){
   var b=document.createElement('button');b.type='button';b.className='vsq';b.setAttribute('aria-label','Tocar vídeo de '+nm);
   b.innerHTML='<img class="vth" alt="" src="https://drive.google.com/thumbnail?id='+m+'&sz=w300" onerror="this.remove()" onload="vthLoad(this)"><img class="vlg" alt="" src="favicon.svg"><span class="vpb">'+VSVG_PLAY+'</span>';
   var x=document.createElement('button');x.type='button';x.className='vex';x.setAttribute('aria-label','Abrir vídeo de '+nm+' em tela maior');x.innerHTML=VSVG_EX;
-  b.addEventListener('click',function(){
-    document.querySelectorAll('.vsqw.pl').forEach(vStop);
-    var f=document.createElement('iframe');f.className='vif';f.src='https://drive.google.com/file/d/'+m+'/preview';f.allow='autoplay;fullscreen';f.title='Vídeo de '+nm;
-    w.classList.add('pl');w.insertBefore(f,x);ev('video-miniatura');
-  });
-  x.addEventListener('click',function(){vStop(w);openDrive('Vídeo de '+nm,m)});
-  w.appendChild(b);w.appendChild(x);
+  b.addEventListener('click',function(){ev('video-miniatura');openDrive('Vídeo de '+nm,m)});
+  w.appendChild(b);
   return w;
 }
 function sealEl(){var s=document.createElement('span');s.className='vseal';s.innerHTML='<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>Validado';return s}
