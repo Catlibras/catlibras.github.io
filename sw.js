@@ -1,5 +1,5 @@
 /* Guarda só os arquivos básicos do site para mostrar a tela de "sem conexão". Sempre tenta a internet primeiro. */
-var C='catlibras-base-v2',IMG='catlibras-img-v1';
+var C='catlibras-base-v2',IMG='catlibras-img-v2';
 var BASE=['./','index.html','app.js','config.js','dados-exemplo.js','logo.svg','logo-claro.svg'];
 self.addEventListener('install',function(e){
   e.waitUntil(caches.open(C).then(function(c){return Promise.all(BASE.map(function(u){return c.add(u).catch(function(){})}))}).then(function(){return self.skipWaiting()}));
@@ -14,7 +14,7 @@ self.addEventListener('fetch',function(e){
   if(r.destination==='image'&&/^https?:$/.test(u.protocol)){
     e.respondWith(caches.open(IMG).then(function(c){return c.match(r).then(function(m){
       var net=fetch(r).then(function(res){
-        if(res&&(res.ok||res.type==='opaque')){c.put(r,res.clone()).then(function(){return c.keys()}).then(function(ks){if(ks.length>400) return c.delete(ks[0])}).catch(function(){})}
+        if(res&&res.ok&&res.status===200){var cp=res.clone();cp.blob().then(function(b){if(b.size<3000) return;return c.put(r,new Response(b,{status:200,headers:cp.headers}))}).then(function(){return c.keys()}).then(function(ks){if(ks.length>400) return c.delete(ks[0])}).catch(function(){})}
         return res;
       }).catch(function(){return m||Response.error()});
       return m||net;
