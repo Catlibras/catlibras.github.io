@@ -4,7 +4,7 @@
 var CFG = window.CATLIBRAS || {};
 var $ = function(s,r){return (r||document).querySelector(s)};
 var app = $('#app');
-var BUILD="2026-12-14b";
+var BUILD="2026-12-15a";
 var PLAY = '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1l11 6-11 6z"/></svg>';
 
 /* ---------- utilidades ---------- */
@@ -1141,6 +1141,29 @@ function meusInit(){
 }
 
 var TGICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>';
+/* Feed "Novos comentários" da página inicial */
+function ncInit(){
+  var box=$('#nc');if(!box||!CFG.COMENTARIOS_URL) return;
+  function item(k){
+    var m;
+    if((m=k.match(/^sinal-(.+)$/))){var s=byId(m[1]);return s&&!s.soon?{h:'#'+k,n:label(s),c:s.capa,sd:s.id}:null}
+    if((m=k.match(/^tem-sinal-(.+)$/))){var t=tsBy(m[1]);return t?{h:'#'+k,n:t.nome+' · Tem sinal?',c:t.capa,sd:'ts'+t.id}:null}
+    if((m=k.match(/^eucaristica-(.+)$/))){var e=D.euc.filter(function(x){return slug(x.num)===m[1]})[0];return e?{h:'#'+k,n:'Oração Eucarística '+e.num,c:e.capa,sd:'euc'+e.num}:null}
+    return null;
+  }
+  function paint(L){
+    var rows=[];
+    L.forEach(function(r){if(rows.length>=8) return;var it=item(r.p);if(!it) return;
+      var novo=Date.now()-r.t<172800000;
+      rows.push('<li><a class="ncrow" href="'+esc(it.h)+'"><span class="ncth">'+cover(it.c,it.sd)+'</span><span class="nctx"><b>'+esc(it.n)+'</b><small>'+(novo?'Novo comentário':'Comentário')+(r.n>1?' ('+r.n+')':'')+'</small></span></a></li>')});
+    if(!rows.length){box.hidden=true;return}
+    box.innerHTML='<div class="section-head"><h2>Novos comentários</h2></div><hr class="rule"><ul class="nclist">'+rows.join('')+'</ul>';
+    box.hidden=false;
+  }
+  var cached=lsGet('cl_nc',null);if(cached&&cached.length)paint(cached);
+  fetch(CFG.COMENTARIOS_URL+'?recentes=1').then(function(r){return r.json()}).then(function(j){var L=j.recentes||[];lsSet('cl_nc',L);paint(L)}).catch(function(){});
+}
+
 var views={
   'tem-sinal':tsViewHtml,
   temas:function(){
@@ -1160,7 +1183,7 @@ var views={
     return '<div class="hgrid">'+
       (spot?'<section class="section spotsec">'+spot+'</section>':'')+
       (rec?'<section class="section"><div class="section-head"><h2>Últimos vídeos</h2></div><hr class="rule"><div class="grid compact" id="recent">'+rec+'</div>'+more+'</section>':'')+
-      '</div><div class="hgrid2">'+
+      '</div>'+(CFG.COMENTARIOS_URL?'<section class="section ncsec" id="nc" hidden></section>':'')+'<div class="hgrid2">'+
       (th?'<section class="section"><div class="section-head"><h2>Temas</h2></div><hr class="rule"><div class="grid wide" id="temasgrid">'+th+'</div>'+moreTh+'</section>':'')+
       recHtml()+'</div>';
   },
@@ -1244,7 +1267,7 @@ function sinalView(s){
   }).join('');
   return '<div class="sp"><h1 class="sr">'+esc(label(s))+'</h1>'+
     '<div class="solo"><div class="frame live" id="sf">'+poster(s.yt,'Reproduzir '+label(s))+'</div>'+
-    vctl(waBtn('https://youtu.be/'+s.yt))+pn+'</div>'+
+    vctl(waBtn(label(s)+' – Catlibras '+location.href))+pn+'</div>'+
     (reg?'<section class="section varsec"><div class="section-head"><h2>Variações</h2></div><hr class="rule"><div class="grid small">'+reg+'</div></section>':'')+
     commentsBlock('sinal-'+s.id,true)+'</div>';
 }
@@ -1359,6 +1382,7 @@ function render(){
   }
   app.innerHTML=(home?'':crumbsHtml(cr))+html;
   $('#menu').hidden=home;
+  if(home) ncInit();
   var hs=$('#hstrip');if(hs){hs.innerHTML=home?stripHtml():'';hs.hidden=!home}
   closeSearch();
   document.body.classList.toggle('watch',h.indexOf('video-')===0);
