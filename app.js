@@ -4,7 +4,7 @@
 var CFG = window.CATLIBRAS || {};
 var $ = function(s,r){return (r||document).querySelector(s)};
 var app = $('#app');
-var BUILD="2026-12-15a";
+var BUILD="2026-12-15c";
 var PLAY = '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1l11 6-11 6z"/></svg>';
 
 /* ---------- utilidades ---------- */
@@ -416,9 +416,9 @@ function rnd(){var a=new Uint8Array(16);try{crypto.getRandomValues(a)}catch(e){f
 function ownGet(){try{return JSON.parse(localStorage.getItem('cl_own')||'{}')}catch(e){return {}}}
 function ownSet(o){try{localStorage.setItem('cl_own',JSON.stringify(o))}catch(e){}}
 var CMKEY='';
-function cmSend(body){body.pagina=CMKEY;body.site='';body.tempo=Date.now()-pageStart;return fetch(CFG.COMENTARIOS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})}
+function cmSend(body){if(SES)body.sessao=SES.t;body.pagina=CMKEY;body.site='';body.tempo=Date.now()-pageStart;return fetch(CFG.COMENTARIOS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})}
 function cmActions(li,c){
-  var k=ownGet()[c.id];if(!c.id||!k) return;
+  var k=ownGet()[c.id]||'';if(!c.id||(!k&&!MY.ids[c.id])) return;
   var bar=document.createElement('div');bar.className='cact';
   var be=document.createElement('button'),bd=document.createElement('button');
   be.type=bd.type='button';be.textContent='Editar';bd.textContent='Apagar';
@@ -458,6 +458,94 @@ function mineGet(){return lsGet('cl_mine',[])}
 function mineAdd(x){var a=mineGet();a.unshift(x);lsSet('cl_mine',a.slice(0,50))}
 function mineDel(id){lsSet('cl_mine',mineGet().filter(function(x){return x.id!==id}))}
 function ufGet(){try{return localStorage.getItem('cl_uf')||''}catch(e){return ''}}
+
+/* ---------- login com Google ---------- */
+var SES=lsGet('cl_ses',null),MY=(function(){var m=lsGet('cl_my',null);return m&&m.ids?m:{ids:{},cu:{},eu:{}}})();
+function loginOn(){return !!(CFG.COMENTARIOS_URL&&String(D.cfg.google_client_id||'').trim())}
+function sesClear(){SES=null;MY={ids:{},cu:{},eu:{}};try{localStorage.removeItem('cl_ses');localStorage.removeItem('cl_my')}catch(e){}}
+function gget(q){return fetch(CFG.COMENTARIOS_URL+'?'+q).then(function(r){return r.json()})}
+var gisP=null;
+function gisLoad(){if(gisP)return gisP;gisP=new Promise(function(ok,no){if(window.google&&google.accounts&&google.accounts.id)return ok();var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=function(){ok()};s.onerror=function(){gisP=null;no()};document.head.appendChild(s)});return gisP}
+function gBtn(el,msgEl){
+  gisLoad().then(function(){
+    google.accounts.id.initialize({client_id:String(D.cfg.google_client_id).trim(),callback:function(r){
+      if(msgEl)msgEl.textContent='Entrando…';
+      gget('acao=login&idtoken='+encodeURIComponent(r.credential)).then(function(j){
+        if(j&&j.bloqueado){if(msgEl)msgEl.textContent='Esta conta não pode comentar.';return}
+        if(!j||!j.ok){if(msgEl)msgEl.textContent='Não foi possível entrar agora. Tente de novo.';return}
+        SES={t:j.sessao,p:j.perfil};lsSet('cl_ses',SES);ev('login-google');sesSync().then(function(){render()});
+      }).catch(function(){if(msgEl)msgEl.textContent='Não foi possível entrar agora. Tente de novo.'});
+    }});
+    google.accounts.id.renderButton(el,{theme:'outline',size:'large',text:'signin_with',shape:'pill',locale:'pt-BR'});
+  }).catch(function(){el.innerHTML='<p class="note">Não foi possível carregar o login do Google. Verifique a conexão.</p>'});
+}
+/* traz da conta: perfil, ids dos próprios envios, curtidas e "Eu uso"; devolve true se algo mudou */
+function sesSync(){
+  if(!SES||!CFG.COMENTARIOS_URL)return Promise.resolve(false);
+  var antes=JSON.stringify(MY)+JSON.stringify(SES.p||{});
+  return gget('acao=meus&sessao='+encodeURIComponent(SES.t)).then(function(j){
+    if(!j||!j.ok){if(j&&j.expirou)sesClear();return antes!==JSON.stringify(MY)+JSON.stringify(SES&&SES.p||{})}
+    SES.p=j.perfil;lsSet('cl_ses',SES);
+    var ids={},cu={},eu={};(j.envios||[]).forEach(function(x){ids[x.id]=1});(j.curtidas||[]).forEach(function(i){cu[i]=1});(j.usos||[]).forEach(function(i){eu[i]=(SES.p&&SES.p.estado)||'-'});
+    MY={ids:ids,cu:cu,eu:eu};lsSet('cl_my',MY);lsSet('cl_cu',cu);lsSet('cl_eu',eu);
+    return antes!==JSON.stringify(MY)+JSON.stringify(SES.p||{});
+  }).catch(function(){return false});
+}
+function sair(){sesClear();try{if(window.google&&google.accounts&&google.accounts.id)google.accounts.id.disableAutoSelect()}catch(e){}render()}
+function profileForm(box,first){
+  var p=(SES&&SES.p)||{};
+  box.innerHTML='<form class="form pform" novalidate><p class="note">'+(first?'Para começar, confirme seu nome e escolha seu Estado. Você faz isso só uma vez.':'Seu perfil')+'</p>'+
+    '<div><label>Seu nome</label><input type="text" class="pfn" maxlength="60" autocomplete="name"></div>'+
+    '<div><label>Seu Estado</label><select class="pfe">'+ufOptions()+'</select></div>'+
+    '<label class="chk"><input type="checkbox" class="pff"> <span>Mostrar minha foto do Google nos comentários.</span></label>'+
+    '<label class="chk"><input type="checkbox" class="pfa"> <span>Quero receber aviso por e-mail quando meu comentário for validado ou alguém comentar onde eu comentei.</span></label>'+
+    '<div class="row"><button class="btn small" type="submit">Salvar</button><button type="button" class="btn small ghost pfx">'+(first?'Sair':'Cancelar')+'</button></div><p class="status" role="status"></p></form>';
+  var f=box.querySelector('form'),st=box.querySelector('.status');
+  f.querySelector('.pfn').value=p.nome||'';f.querySelector('.pfe').value=p.estado||'';f.querySelector('.pfa').checked=!!p.avisar;f.querySelector('.pff').checked=!!p.foto;
+  f.querySelector('.pfx').addEventListener('click',function(){if(first)sair();else box.innerHTML=''});
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    var n=f.querySelector('.pfn').value.trim(),uf=f.querySelector('.pfe').value;
+    if(!n){st.textContent='Preencha seu nome.';return}
+    if(!uf){st.textContent='Escolha o seu Estado.';return}
+    st.textContent='Salvando…';
+    gget('acao=perfil&sessao='+encodeURIComponent(SES.t)+'&nome='+encodeURIComponent(n)+'&estado='+encodeURIComponent(uf)+'&avisar='+(f.querySelector('.pfa').checked?'sim':'nao')+'&foto='+(f.querySelector('.pff').checked?'sim':'nao')).then(function(j){
+      if(!j||!j.ok){if(j&&j.expirou){sesClear();render();return}st.textContent='Não foi possível salvar agora.';return}
+      SES.p=j.perfil;lsSet('cl_ses',SES);render();
+    }).catch(function(){st.textContent='Não foi possível salvar agora.'});
+  });
+}
+function gateHtml(){return '<p class="note">Entre com sua conta Google para comentar. Seu nome e Estado aparecem junto do comentário.</p><div class="gbtn"></div><p class="status" role="status"></p>'}
+/* Área de login acima do formulário de comentário */
+function cmAuth(form,co){
+  if(!loginOn())return;
+  var cm=document.querySelector('.comments');if(!cm)return;
+  var box=document.createElement('div');box.className='lgbox';cm.insertBefore(box,co||form);
+  var p=(SES&&SES.p)||{};
+  if(!SES||!p.estado){
+    form.hidden=true;box.hidden=true;
+    var showGate=function(){
+      try{sessionStorage.setItem('cl_open',location.hash)}catch(e){}
+      if(!box.innerHTML){if(!SES){box.innerHTML=gateHtml();gBtn(box.querySelector('.gbtn'),box.querySelector('.status'))}else profileForm(box,true)}
+      box.hidden=false;box.scrollIntoView({behavior:'smooth',block:'center'});
+    };
+    cOpen=showGate;
+    if(co){var nb=co.cloneNode(true);co.parentNode.replaceChild(nb,co);nb.addEventListener('click',showGate)}
+    return;
+  }
+  try{if(sessionStorage.getItem('cl_open')===location.hash){sessionStorage.removeItem('cl_open');setTimeout(function(){if(cOpen)cOpen()},0)}}catch(e){}
+  form.classList.add('logged');
+  $('#cn').value=p.nome||'';$('#ce').value=p.estado||'';
+  var a=$('#cn').closest('div'),b=$('#ce').closest('div');if(a)a.hidden=true;if(b)b.hidden=true;
+  box.innerHTML='<p class="lgline">Comentando como <b>'+esc(p.nome)+' - '+esc(p.estado)+'</b> · <button type="button" class="lk" id="lgprof">Meu perfil</button> · <button type="button" class="lk" id="lgout">Sair</button></p><div id="lgpf"></div>';
+  $('#lgprof').addEventListener('click',function(){var pf=$('#lgpf');if(pf.innerHTML)pf.innerHTML='';else profileForm(pf,false)});
+  $('#lgout').addEventListener('click',sair);
+}
+/* texto longo: 4 linhas + "Ver mais" */
+var clampT=0;
+function cmClamp(){document.querySelectorAll('.cptx').forEach(function(p){var b=p.nextElementSibling;if(!b||!b.classList.contains('cmore')||!p.offsetParent)return;if(p.classList.contains('clamp'))b.hidden=!(p.scrollHeight>p.clientHeight+1)})}
+function cmClampSoon(){clearTimeout(clampT);clampT=setTimeout(cmClamp,60)}
+addEventListener('resize',cmClampSoon);document.addEventListener('click',cmClampSoon);
 var CMLIST=[],cmHook=null,AUTO=false,cOpen=null;
 var CAMICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/><circle cx="7" cy="10.2" r="1" fill="currentColor" stroke="none"/></svg>';
 var OFFBTN='<button type="button" class="btn small ghost filebtn off" id="cvoff" aria-describedby="cvlim">'+CAMICON+'Enviar vídeo</button>';
@@ -492,7 +580,7 @@ function euBar(li,c){
         c.eu=Math.max(0,c.eu-1);if(uf&&c.euUF[uf])c.euUF[uf]--;paint();
         cmSend({acao:'euuso-desfazer',id:c.id,aparelho:devId()}).catch(function(){});return;
       }
-      var u=ufGet();
+      var u=(SES&&SES.p&&SES.p.estado)||ufGet();
       if(u){mark(u);return}
       pick.hidden=false;sel.focus();
     });
@@ -599,13 +687,16 @@ function addComment(c,top){
   row.className='crow';main.className='cmain';hd.className='chd';
   var nm=String(c.nome||'Visitante');if(nm.length>14)nm=nm.slice(0,14)+'…';
   b.textContent=nm+(c.estado?' - '+c.estado:'');b.title=c.nome||'';
-  hd.appendChild(b);main.appendChild(hd);
+  var av=document.createElement('span');av.className='cav';
+  var ini=(String(c.nome||'V').trim().charAt(0)||'V').toUpperCase();
+  if(c.foto&&/^https:\/\/[a-z0-9-]+\.googleusercontent\.com\//.test(c.foto)){var im=document.createElement('img');im.alt='';im.referrerPolicy='no-referrer';im.onerror=function(){im.remove();av.textContent=ini};im.src=c.foto;av.appendChild(im)}else av.textContent=ini;
+  hd.appendChild(av);hd.appendChild(b);main.appendChild(hd);
   var sb=document.createElement('div');sb.className='csub';
   if(c.equipe){var eq=document.createElement('img');eq.className='tm';eq.src='favicon.svg';eq.alt='Equipe';eq.title='Equipe';sb.appendChild(eq)}
   var sp=document.createElement('span');sp.className='cdt';sp.textContent=(c.data||'')+(c.editado?' · editado':'');sb.appendChild(sp);
   main.appendChild(sb);
   p.textContent=c.texto||'';
-  if(c.texto)main.appendChild(p);
+  if(c.texto){p.className='cptx clamp';main.appendChild(p);var mo=document.createElement('button');mo.type='button';mo.className='cmore';mo.hidden=true;mo.textContent='Ver mais';mo.addEventListener('click',function(){var o=p.classList.toggle('clamp');mo.textContent=o?'Ver mais':'Ver menos'});main.appendChild(mo)}
   var m=c.video?String(c.video).match(/[-\w]{20,}/):null,side=null;
   if(m){side=document.createElement('div');side.className='cside';side.appendChild(vsqEl(c,m[0]));if(c.validada)side.appendChild(sealEl())}
   else if(c.validada)main.appendChild(sealEl());
@@ -614,6 +705,7 @@ function addComment(c,top){
   cmActions(li,c);
   var l=listFor(c);if(!l)return;
   if(top) l.insertBefore(li,l.firstChild); else l.appendChild(li);
+  cmClampSoon();
   if(isTs(CMKEY)){tsZ();if(top)tsTab(c.tipo==='uso'?'uso':'sug')}
 }
 function initComments(key){
@@ -625,6 +717,7 @@ function initComments(key){
   var co=$('#copen');
   cOpen=function(){form.hidden=false;if(co)co.hidden=true;var th=$('#thanks');if(th)th.hidden=true;var fh=$('#cfh');if(fh)fh.hidden=false;var n=$('#cn');if(n)n.focus()};
   if(co) co.addEventListener('click',cOpen);
+  cmAuth(form,co);
   var nm0=lsGet('cl_nome','');if(nm0&&$('#cn'))$('#cn').value=String(nm0).slice(0,60);
   var uf0=ufGet();if(uf0&&$('#ce'))$('#ce').value=uf0;
   function lembrar(){var n=$('#cn').value.trim();if(n)lsSet('cl_nome',n);var u=($('#ce')||{}).value;if(u){try{localStorage.setItem('cl_uf',u)}catch(e){}}}
@@ -660,7 +753,7 @@ function initComments(key){
   showPend();
   function tipoVal(){var r=form.querySelector('input[name=ctp]:checked');return r?r.value:''}
   function post(body){
-    body.pagina=key;var ce=$('#ce');if(ce&&ce.value)body.estado=ce.value;body.site=$('#chp').value;body.tempo=Date.now()-pageStart;body.aparelho=devId();
+    if(SES)body.sessao=SES.t;body.pagina=key;var ce=$('#ce');if(ce&&ce.value)body.estado=ce.value;body.site=$('#chp').value;body.tempo=Date.now()-pageStart;body.aparelho=devId();
     if(ts)body.tipo=tipoVal();
     return fetch(CFG.COMENTARIOS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   }
@@ -1054,7 +1147,12 @@ function tsViewHtml(){
 }
 function tsSugInit(){
   var fs=$('#tssug'),bt=$('#tssugbtn');if(!fs||!bt) return;
-  bt.addEventListener('click',function(){fs.hidden=!fs.hidden;var nt=$('.tssugnote');if(nt)nt.hidden=!fs.hidden;if(!fs.hidden){fs.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){$('#ssn').focus({preventScroll:true})},400)}});
+  var lg=loginOn(),gate=lg&&!(SES&&SES.p&&SES.p.estado),gb=null;
+  if(lg&&!gate){$('#ssn').value=SES.p.nome||'';$('#sse').value=SES.p.estado||'';var da=$('#ssn').closest('div'),db=$('#sse').closest('div');if(da)da.hidden=true;if(db)db.hidden=true}
+  if(gate){gb=document.createElement('div');gb.className='lgbox';gb.hidden=true;fs.parentNode.insertBefore(gb,fs)}
+  bt.addEventListener('click',function(){
+    if(gate){gb.hidden=!gb.hidden;if(!gb.hidden&&!gb.innerHTML){if(!SES){gb.innerHTML=gateHtml();gBtn(gb.querySelector('.gbtn'),gb.querySelector('.status'))}else profileForm(gb,true)}if(!gb.hidden)gb.scrollIntoView({behavior:'smooth',block:'center'});return}
+    fs.hidden=!fs.hidden;var nt=$('.tssugnote');if(nt)nt.hidden=!fs.hidden;if(!fs.hidden){fs.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(function(){$('#ssn').focus({preventScroll:true})},400)}});
   fs.addEventListener('submit',function(e){
     e.preventDefault();var st=$('#sss');
     var n=$('#ssn').value.trim(),uf=$('#sse').value,t=$('#sst').value.trim(),x=$('#ssx').value.trim();
@@ -1063,7 +1161,7 @@ function tsSugInit(){
     if(!t){st.textContent='Escreva o termo que falta.';$('#sst').focus();return}
     if($('#ssh').value||Date.now()-pageStart<3000){st.textContent='Tente de novo em instantes.';return}
     var arr=lsGet('cl_sg',[]).filter(function(z){return Date.now()-z<60000});if(arr.length>=3){st.textContent='Muitos envios seguidos. Aguarde um minuto.';return}arr.push(Date.now());lsSet('cl_sg',arr);
-    var body={nome:n,estado:uf,texto:'Termo sugerido: '+t+(x?'\nExplicação: '+x:''),id:rnd(),chave:rnd(),pagina:'sugestao-termo',site:'',tempo:Date.now()-pageStart,aparelho:devId()};
+    var body={nome:n,estado:uf,texto:'Termo sugerido: '+t+(x?'\nExplicação: '+x:''),id:rnd(),chave:rnd(),pagina:'sugestao-termo',site:'',tempo:Date.now()-pageStart,aparelho:devId()};if(SES)body.sessao=SES.t;
     var sl=$('#sugld');if(sl)sl.hidden=false;st.textContent='';
     fetch(CFG.COMENTARIOS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(function(){
       if(sl)sl.hidden=true;ev('tem-sinal/termo-sugerido');$('#sst').value='';$('#ssx').value='';st.textContent='Sugestão enviada. Obrigado por ajudar! O termo aparece aqui depois da aprovação da equipe.';
@@ -1123,9 +1221,28 @@ function tsPageInit(t){
   ev('tem-sinal/termo/'+t.id,true);
   initComments('tem-sinal-'+t.id);
 }
-function meusView(){return head('Meus envios')+'<p class="note">Guardados neste aparelho.</p><div class="meus" id="meus"><p class="note">Carregando...</p></div>'}
+function meusView(){return head('Meus envios')+'<p class="note">'+(loginOn()?(SES?'Guardados na sua conta, em qualquer aparelho.':''):'Guardados neste aparelho.')+'</p><div class="meus" id="meus"><p class="note">Carregando...</p></div>'}
+function pgNome(k){var m;
+  if((m=k.match(/^sinal-(.+)$/))){var s=byId(m[1]);return s?label(s):k}
+  if((m=k.match(/^tem-sinal-(.+)$/))){var t=tsBy(m[1]);return t?t.nome:k}
+  if((m=k.match(/^eucaristica-(.+)$/))){var e=D.euc.filter(function(x){return slug(x.num)===m[1]})[0];return e?'Oração Eucarística '+e.num:k}
+  return k}
 function meusInit(){
   var box=$('#meus');if(!box) return;
+  if(loginOn()){
+    if(!SES){box.innerHTML='<p class="note">Entre com sua conta Google para ver seus envios em qualquer aparelho.</p><div class="gbtn"></div><p class="status" role="status"></p>';gBtn(box.querySelector('.gbtn'),box.querySelector('.status'));return}
+    gget('acao=meus&sessao='+encodeURIComponent(SES.t)).then(function(j){
+      if(!j||!j.ok){if(j&&j.expirou){sesClear();render();return}box.innerHTML='<p class="note">Não foi possível carregar agora.</p>';return}
+      var L=j.envios||[];
+      if(!L.length){box.innerHTML='<p class="note">Você ainda não enviou nada.</p>';return}
+      box.innerHTML='<ul class="meuslist">'+L.map(function(x){
+        var d=new Date(x.ts),dt=('0'+d.getDate()).slice(-2)+'/'+('0'+(d.getMonth()+1)).slice(-2)+'/'+String(d.getFullYear()).slice(-2);
+        var cl=x.st==='Validado'?'v':(x.st==='Publicado'?'p':'a');
+        return '<li><span><a href="#'+esc(x.k)+'">'+esc(pgNome(x.k))+'</a> · '+(x.t==='video'?'vídeo':'texto')+' · '+dt+'</span><b class="st '+cl+'">'+esc(x.st)+'</b></li>';
+      }).join('')+'</ul>';
+    }).catch(function(){box.innerHTML='<p class="note">Não foi possível carregar agora.</p>'});
+    return;
+  }
   var L=mineGet();
   if(!L.length){box.innerHTML='<p class="note">Você ainda não enviou nada.</p>';return}
   var keys=[];L.forEach(function(x){if(keys.indexOf(x.k)<0)keys.push(x.k)});
@@ -1707,6 +1824,7 @@ loadData().then(function(r){
   initHeader();
   window.addEventListener('hashchange',render);
   render();
+  if(SES)sesSync().then(function(ch){if(ch)render()});
   finishIntro();
   setTimeout(checkUpdate,4000);
   document.addEventListener('visibilitychange',checkUpdate);
