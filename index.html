@@ -821,7 +821,6 @@ body:not(.solopage):not(.watch) #app{zoom:var(--fz,1)}
 /* 2026-11-11c */
 .hstrip{padding-block:0 8px;position:relative;z-index:1}
 .top.sopen .wrap.hrow{z-index:5}
-.top.sopen .hstrip{visibility:hidden}
 .hstrip .strip{margin:0 auto}
 .tschips .sw{flex:0 0 auto;margin-left:auto;justify-content:flex-end}
 .sw:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:20px}
@@ -1014,6 +1013,18 @@ body:not(.solopage):not(.watch) #app{zoom:var(--fz,1)}
 .cav{flex:none;width:26px;height:26px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--gold);color:#fff;font-size:13px;font-weight:800;line-height:1}
 .cav img{width:100%;height:100%;object-fit:cover;display:block}
 .chd{gap:8px}
+
+.chd b{white-space:normal;flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.cpast{font-size:12.5px;color:var(--muted);margin-top:2px}
+/* desktop: cabeçalho fixo em todas as páginas, do mesmo tamanho; o conteúdo rola por baixo, na transparência */
+@media (min-width:1000px) and (min-aspect-ratio:1/1) and (min-height:621px){
+  .top,body.home .top,body:not(.home) .top{position:sticky;top:0;z-index:30}
+  body.scr .top .brand img:not(.bsym){display:revert}
+  body.scr .top .brand .bsym{display:none}
+  body.scr .top .brand .logo-l,body.scr .top .brand .logo-d{display:revert!important}
+  body.scr .top .wrap.hrow{padding-block:revert}
+  body.scr .top .menu{justify-content:revert}
+}
 </style>
 </head>
 <body>

@@ -4,7 +4,7 @@
 var CFG = window.CATLIBRAS || {};
 var $ = function(s,r){return (r||document).querySelector(s)};
 var app = $('#app');
-var BUILD="2026-12-15c";
+var BUILD="2026-12-16a";
 var PLAY = '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1l11 6-11 6z"/></svg>';
 
 /* ---------- utilidades ---------- */
@@ -493,24 +493,30 @@ function sesSync(){
 }
 function sair(){sesClear();try{if(window.google&&google.accounts&&google.accounts.id)google.accounts.id.disableAutoSelect()}catch(e){}render()}
 function profileForm(box,first){
-  var p=(SES&&SES.p)||{};
-  box.innerHTML='<form class="form pform" novalidate><p class="note">'+(first?'Para começar, confirme seu nome e escolha seu Estado. Você faz isso só uma vez.':'Seu perfil')+'</p>'+
+  var p=(SES&&SES.p)||{},sem=p.pastoral==='Sem Pastoral';
+  box.innerHTML='<form class="form pform" novalidate><p class="note">'+(first?'Complete seu perfil: nome, Estado e Pastoral do Surdo. Você faz isso só uma vez. Depois, você recebe um e-mail quando alguém comentar onde você comentou, e pode parar quando quiser.':'Seu perfil')+'</p>'+
     '<div><label>Seu nome</label><input type="text" class="pfn" maxlength="60" autocomplete="name"></div>'+
     '<div><label>Seu Estado</label><select class="pfe">'+ufOptions()+'</select></div>'+
+    '<div><label>Qual sua Pastoral do Surdo?</label><input type="text" class="pfp" maxlength="50" placeholder="Cidade ou local. Ex.: Goiânia"></div>'+
+    '<label class="chk"><input type="checkbox" class="pfs"> <span>Não participo de Pastoral do Surdo.</span></label>'+
     '<label class="chk"><input type="checkbox" class="pff"> <span>Mostrar minha foto do Google nos comentários.</span></label>'+
-    '<label class="chk"><input type="checkbox" class="pfa"> <span>Quero receber aviso por e-mail quando meu comentário for validado ou alguém comentar onde eu comentei.</span></label>'+
+    '<label class="chk"><input type="checkbox" class="pfa"> <span>Receber aviso por e-mail quando alguém comentar onde eu comentei.</span></label>'+
     '<div class="row"><button class="btn small" type="submit">Salvar</button><button type="button" class="btn small ghost pfx">'+(first?'Sair':'Cancelar')+'</button></div><p class="status" role="status"></p></form>';
-  var f=box.querySelector('form'),st=box.querySelector('.status');
-  f.querySelector('.pfn').value=p.nome||'';f.querySelector('.pfe').value=p.estado||'';f.querySelector('.pfa').checked=!!p.avisar;f.querySelector('.pff').checked=!!p.foto;
+  var f=box.querySelector('form'),st=box.querySelector('.status'),pp=f.querySelector('.pfp'),ps=f.querySelector('.pfs');
+  f.querySelector('.pfn').value=p.nome||'';f.querySelector('.pfe').value=p.estado||'';
+  pp.value=sem?'':(p.pastoral||'');ps.checked=sem;pp.disabled=sem;
+  f.querySelector('.pfa').checked=p.avisar!==false;f.querySelector('.pff').checked=!!p.foto;
+  ps.addEventListener('change',function(){pp.disabled=ps.checked;if(ps.checked)pp.value=''});
   f.querySelector('.pfx').addEventListener('click',function(){if(first)sair();else box.innerHTML=''});
   f.addEventListener('submit',function(e){
     e.preventDefault();
-    var n=f.querySelector('.pfn').value.trim(),uf=f.querySelector('.pfe').value;
+    var n=f.querySelector('.pfn').value.trim(),uf=f.querySelector('.pfe').value,pt=pp.value.trim();
     if(!n){st.textContent='Preencha seu nome.';return}
     if(!uf){st.textContent='Escolha o seu Estado.';return}
+    if(!ps.checked&&!pt){st.textContent='Informe sua Pastoral do Surdo ou marque que não participa.';return}
     st.textContent='Salvando…';
-    gget('acao=perfil&sessao='+encodeURIComponent(SES.t)+'&nome='+encodeURIComponent(n)+'&estado='+encodeURIComponent(uf)+'&avisar='+(f.querySelector('.pfa').checked?'sim':'nao')+'&foto='+(f.querySelector('.pff').checked?'sim':'nao')).then(function(j){
-      if(!j||!j.ok){if(j&&j.expirou){sesClear();render();return}st.textContent='Não foi possível salvar agora.';return}
+    gget('acao=perfil&sessao='+encodeURIComponent(SES.t)+'&nome='+encodeURIComponent(n)+'&estado='+encodeURIComponent(uf)+'&pastoral='+encodeURIComponent(ps.checked?'':pt)+'&sempast='+(ps.checked?'sim':'nao')+'&avisar='+(f.querySelector('.pfa').checked?'sim':'nao')+'&foto='+(f.querySelector('.pff').checked?'sim':'nao')).then(function(j){
+      if(!j||!j.ok){if(j&&j.expirou){sesClear();render();return}st.textContent=(j&&j.pastoral)?'Escreva só o nome da cidade ou do local da sua Pastoral do Surdo.':'Não foi possível salvar agora.';return}
       SES.p=j.perfil;lsSet('cl_ses',SES);render();
     }).catch(function(){st.textContent='Não foi possível salvar agora.'});
   });
@@ -522,7 +528,7 @@ function cmAuth(form,co){
   var cm=document.querySelector('.comments');if(!cm)return;
   var box=document.createElement('div');box.className='lgbox';cm.insertBefore(box,co||form);
   var p=(SES&&SES.p)||{};
-  if(!SES||!p.estado){
+  if(!SES||!p.estado||!p.pastoral){
     form.hidden=true;box.hidden=true;
     var showGate=function(){
       try{sessionStorage.setItem('cl_open',location.hash)}catch(e){}
@@ -685,12 +691,13 @@ function addComment(c,top){
   if(c.equipe)li.classList.add('eq');
   if(c.tipo==='uso')li.classList.add('tu');else if(c.tipo==='sugestao')li.classList.add('tsg');
   row.className='crow';main.className='cmain';hd.className='chd';
-  var nm=String(c.nome||'Visitante');if(nm.length>14)nm=nm.slice(0,14)+'…';
+  var nm=String(c.nome||'Visitante');
   b.textContent=nm+(c.estado?' - '+c.estado:'');b.title=c.nome||'';
   var av=document.createElement('span');av.className='cav';
   var ini=(String(c.nome||'V').trim().charAt(0)||'V').toUpperCase();
   if(c.foto&&/^https:\/\/[a-z0-9-]+\.googleusercontent\.com\//.test(c.foto)){var im=document.createElement('img');im.alt='';im.referrerPolicy='no-referrer';im.onerror=function(){im.remove();av.textContent=ini};im.src=c.foto;av.appendChild(im)}else av.textContent=ini;
   hd.appendChild(av);hd.appendChild(b);main.appendChild(hd);
+  if(c.pastoral){var pl=document.createElement('div');pl.className='cpast';pl.textContent=c.pastoral==='Sem Pastoral'?'Sem Pastoral':'Pastoral do Surdo de '+c.pastoral;main.appendChild(pl)}
   var sb=document.createElement('div');sb.className='csub';
   if(c.equipe){var eq=document.createElement('img');eq.className='tm';eq.src='favicon.svg';eq.alt='Equipe';eq.title='Equipe';sb.appendChild(eq)}
   var sp=document.createElement('span');sp.className='cdt';sp.textContent=(c.data||'')+(c.editado?' · editado':'');sb.appendChild(sp);
@@ -1147,7 +1154,7 @@ function tsViewHtml(){
 }
 function tsSugInit(){
   var fs=$('#tssug'),bt=$('#tssugbtn');if(!fs||!bt) return;
-  var lg=loginOn(),gate=lg&&!(SES&&SES.p&&SES.p.estado),gb=null;
+  var lg=loginOn(),gate=lg&&!(SES&&SES.p&&SES.p.estado&&SES.p.pastoral),gb=null;
   if(lg&&!gate){$('#ssn').value=SES.p.nome||'';$('#sse').value=SES.p.estado||'';var da=$('#ssn').closest('div'),db=$('#sse').closest('div');if(da)da.hidden=true;if(db)db.hidden=true}
   if(gate){gb=document.createElement('div');gb.className='lgbox';gb.hidden=true;fs.parentNode.insertBefore(gb,fs)}
   bt.addEventListener('click',function(){
@@ -1650,14 +1657,15 @@ function showInstBar(forceHelp){
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferredInstall=e;if(!standalone()&&!installDismissed&&document.body.classList.contains('home')&&!(window.matchMedia&&matchMedia('(min-width:1000px) and (min-aspect-ratio:1/1)').matches)) showInstBar()});
 window.addEventListener('appinstalled',function(){deferredInstall=null;removeInstBar();var l=$('#instl');if(l) l.hidden=true});
 var instl=$('#instl');
-if(instl&&!standalone()){
+if(instl&&!standalone()&&!isDesk()){
   instl.hidden=false;
   instl.addEventListener('click',function(e){e.preventDefault();showInstBar(!deferredInstall)});
 }
 /* a cada abertura do site, na página inicial, a pergunta volta (em iPhone, só a orientação) */
+function isDesk(){return window.matchMedia&&matchMedia('(min-width:1000px) and (min-aspect-ratio:1/1) and (hover:hover)').matches}
 function maybeInstBar(){
   removeInstBar();
-  if(standalone()||installDismissed||!document.body.classList.contains('home')) return;
+  if(isDesk()||standalone()||installDismissed||!document.body.classList.contains('home')) return;
   if(deferredInstall||isIOS()) showInstBar();
 }
 
